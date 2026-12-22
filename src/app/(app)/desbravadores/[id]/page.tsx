@@ -9,6 +9,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Avatar, Badge, Button, Card, Confirm, EmptyState, ProgressBar, SearchInput, Sheet, Skeleton, Textarea } from "@/components/ui";
 import { AnexosLista, AnexosPicker } from "@/components/anexos";
 import { AcompanhamentoCard } from "@/components/acompanhamento-card";
+import { UniformeCard } from "@/components/uniforme/card";
 import { RefazerItemSheet } from "@/components/refazer-item";
 import { HistoricoDesbravador } from "@/components/historico-desbravador";
 import { QuandoFez, quandoValido } from "@/components/quando-fez";
@@ -175,6 +176,7 @@ export default function DesbravadorPage() {
       </Card>
 
       {podeEsp && d.ativo && <AcompanhamentoCard d={d} userId={auth.userId} />}
+      {auth.isActive && d.ativo && <UniformeCard desbravadorId={d.id} />}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Caderno */}

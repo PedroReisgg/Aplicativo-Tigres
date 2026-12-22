@@ -2,6 +2,7 @@
 
 import { supabaseBrowser } from "./supabase/client";
 import type { Categoria, Especialidade } from "./types";
+import type { InspecaoUniforme } from "./uniforme";
 
 /** Endereço da página que os responsáveis abrem (sem login). */
 export function urlAcompanhamento(token: string) {
@@ -31,7 +32,7 @@ export async function trocarLink(desbravadorId: string, userId: string | null): 
 export function mensagemWhatsApp(nomeDesbravador: string, nomeResponsavel: string | null, url: string) {
   const primeiro = nomeDesbravador.split(" ")[0];
   const ola = nomeResponsavel ? `Olá, ${nomeResponsavel.split(" ")[0]}!` : "Olá!";
-  return `${ola} Este é o link para acompanhar o progresso de ${primeiro} no Clube Tigres do Riacho (caderno, especialidades e o que precisa refazer). Pelo mesmo link dá para ver os requisitos de todas as especialidades, baixar os livros da biblioteca do clube e ver as vaquinhas: ${url}`;
+  return `${ola} Este é o link para acompanhar o progresso de ${primeiro} no Clube Tigres do Riacho (caderno, especialidades, uniforme e o que precisa refazer). Pelo mesmo link dá para ver os requisitos de todas as especialidades, baixar os livros da biblioteca do clube e ver as vaquinhas: ${url}`;
 }
 
 export interface AcompanhamentoDados {
@@ -71,6 +72,8 @@ export interface AcompanhamentoExtras {
   especialidades: Record<string, Recado>;
   itens: Record<string, Recado>;
   comprovantes: Record<string, number>;
+  /** última inspeção do uniforme de gala */
+  uniforme?: Pick<InspecaoUniforme, "modelo" | "itens" | "comentario" | "feita_em" | "autor_nome" | "alterado_em" | "alterado_por_nome"> | null;
 }
 
 export interface EspecialidadePorDentro {
