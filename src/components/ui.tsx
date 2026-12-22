@@ -328,7 +328,7 @@ export function Sheet({
       el ? [...el.querySelectorAll<HTMLElement>("button,[href],input,select,textarea,[tabindex]:not([tabindex='-1'])")].filter((x) => !x.hasAttribute("disabled")) : [];
     setTimeout(() => {
       const first = el?.querySelector<HTMLElement>("input,select,textarea") || focusables()[0];
-      first?.focus();
+      first?.focus({ preventScroll: true });
     }, 30);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();

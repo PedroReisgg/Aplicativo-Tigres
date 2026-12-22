@@ -9,11 +9,12 @@ const BUCKET = "anexos";
 export const ANEXO_ACCEPT = "image/*,video/*,application/pdf,.pdf,.xls,.xlsx,.csv";
 export const ANEXO_MAX_MB = 50;
 
-export type TipoAnexo = "imagem" | "video" | "pdf" | "planilha" | "outro";
+export type TipoAnexo = "link" | "imagem" | "video" | "pdf" | "planilha" | "outro";
 
 export function tipoAnexo(a: { tipo?: string | null; nome_arquivo?: string; name?: string; type?: string }): TipoAnexo {
   const mime = (a.tipo ?? a.type ?? "").toLowerCase();
   const nome = (a.nome_arquivo ?? a.name ?? "").toLowerCase();
+  if (mime === "link") return "link";
   if (mime.startsWith("image/")) return "imagem";
   if (mime.startsWith("video/")) return "video";
   if (mime === "application/pdf" || nome.endsWith(".pdf")) return "pdf";
@@ -46,7 +47,7 @@ export interface ArquivoEnviado {
   caminho: string;
   nome_arquivo: string;
   tipo: string | null;
-  tamanho: number;
+  tamanho: number | null;
 }
 
 /** Envia os arquivos para a pasta de quem está logado e devolve os caminhos. */
@@ -63,6 +64,45 @@ export async function enviarArquivos(files: File[], userId: string): Promise<Arq
     out.push({ caminho, nome_arquivo: f.name, tipo: f.type || null, tamanho: f.size });
   }
   return out;
+}
+
+/** Confere e completa um link colado ("docs.google.com/…" vira "https://docs.google.com/…"). null = não é um link válido. */
+export function normalizarLink(texto: string): string | null {
+  const t = texto.trim();
+  if (!t || /\s/.test(t) || t.length > 2000) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
+    return (u.protocol === "https:" || u.protocol === "http:") && /\.[a-z]{2,}$/i.test(u.hostname) && !u.username ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Nome amigável de um link: "Documento do Google", "Vídeo do YouTube"… */
+export function nomeDoLink(url: string): string {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\./, "");
+    if (h === "docs.google.com") {
+      if (u.pathname.startsWith("/spreadsheets")) return "Planilha do Google";
+      if (u.pathname.startsWith("/presentation")) return "Apresentação do Google";
+      if (u.pathname.startsWith("/forms")) return "Formulário do Google";
+      return "Documento do Google";
+    }
+    if (h === "drive.google.com") return "Arquivo do Google Drive";
+    if (h === "photos.google.com" || h === "photos.app.goo.gl") return "Google Fotos";
+    if (h === "youtu.be" || h.endsWith("youtube.com")) return "Vídeo do YouTube";
+    if (h.endsWith("canva.com")) return "Canva";
+    return h;
+  } catch {
+    return "Link";
+  }
+}
+
+/** Envia os arquivos e junta os links: tudo vira comprovante. */
+export async function guardarComprovantes(files: File[], links: string[], userId: string): Promise<ArquivoEnviado[]> {
+  const arquivos = files.length ? await enviarArquivos(files, userId) : [];
+  return [...arquivos, ...links.map((url) => ({ caminho: url, nome_arquivo: nomeDoLink(url), tipo: "link", tamanho: null }))];
 }
 
 /** Liga os arquivos enviados à especialidade de cada desbravador (um arquivo pode valer para vários). */

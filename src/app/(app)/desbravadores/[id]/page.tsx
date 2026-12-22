@@ -9,6 +9,7 @@ import { useAuth } from "@/components/auth-provider";
 import { Avatar, Badge, Button, Card, Confirm, EmptyState, ProgressBar, SearchInput, Sheet, Skeleton, Textarea } from "@/components/ui";
 import { AnexosLista, AnexosPicker } from "@/components/anexos";
 import { AcompanhamentoCard } from "@/components/acompanhamento-card";
+import { RefazerItemSheet } from "@/components/refazer-item";
 import { HistoricoDesbravador } from "@/components/historico-desbravador";
 import { QuandoFez, quandoValido } from "@/components/quando-fez";
 import { EscolhaChips, EscolherEspSheet } from "@/components/escolha-especialidade";
@@ -17,8 +18,8 @@ import { DesbravadorSheet, EspIcon, PhoneLink } from "@/components/domain";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { useData } from "@/lib/use-data";
 import { adminIds, getCaderno, getCategorias, getClassEsp, getDesbEsp, getDesbravador, getEspecialidades, getMembros, getProgresso, notificar, staffIdsDaClasse } from "@/lib/api";
-import { enviarArquivos, getAnexos, vincularAnexos } from "@/lib/anexos";
-import { validacaoCaderno } from "@/lib/lancamentos";
+import { getAnexos, guardarComprovantes, vincularAnexos } from "@/lib/anexos";
+import { salvarEspecialidade, validacaoCaderno } from "@/lib/lancamentos";
 import { dataHora, diaEHora, hojeLocal, isoToBr, normalize } from "@/lib/format";
 import { responsaveisDe, type Anexo, type DesbEsp, type Desbravador, type Especialidade, type Progresso, type RegistroAtividade } from "@/lib/types";
 
@@ -52,6 +53,7 @@ export default function DesbravadorPage() {
   const espMap = useMemo(() => new Map((data?.todas || []).map((e) => [e.codigo, e])), [data?.todas]);
   const regras = useMemo(() => new Map((data?.itens || []).map((i) => [i.id, regraEscolha(i, data?.todas || [], data?.categorias || [])])), [data?.itens, data?.todas, data?.categorias]);
   const [escolher, setEscolher] = useState<number | null>(null);
+  const [refazerItem, setRefazerItem] = useState<number | null>(null);
 
   if (loading)
     return (
@@ -67,6 +69,7 @@ export default function DesbravadorPage() {
   const pode = auth.canManageClass(d.class_id);
   // instrutor da classe ou conselheiro da unidade lançam especialidades
   const podeEsp = auth.canRegistrarEsp(d);
+  const podePedirRefazer = auth.canPedirRefazer(d);
   // o conselheiro da unidade também atualiza os dados do desbravador
   const podeEditar = pode || (!!d.unidade_id && auth.isActive && auth.unidadeIds.includes(d.unidade_id));
   const base = itens.filter((i) => !i.avancada);
@@ -75,6 +78,7 @@ export default function DesbravadorPage() {
   const obrig = classEsp.map((c) => c.especialidade_codigo);
   const concluidas = esps.filter((e) => e.status === "concluida");
   const escolhidas = (itemId: number) => data.escolhas.filter((e) => e.item_id === itemId).map((e) => e.especialidade_codigo);
+  const itemRefazer = refazerItem != null ? itens.find((i) => i.id === refazerItem) || null : null;
   const itemEscolher = escolher != null ? itens.find((i) => i.id === escolher) || null : null;
   // muda sempre que o caderno ou as especialidades mudam, para o histórico recarregar
   const versao = [
@@ -86,7 +90,8 @@ export default function DesbravadorPage() {
   async function toggleItem(itemId: number) {
     const atual = feito(itemId);
     if (atual && atual.validacao === "aprovada" && atual.status === "feito" && !auth.isAdmin) return toast.info("Este item já foi aprovado pelo diretor. Só ele pode desmarcar.");
-    const r = atual
+    // item que estava para refazer: tocar de novo marca como refeito
+    const r = atual && atual.status === "feito"
       ? await sb.from("caderno_progresso").delete().eq("desbravador_id", d.id).eq("item_id", itemId)
       : await sb
           .from("caderno_progresso")
@@ -189,11 +194,11 @@ export default function DesbravadorPage() {
                       disabled={!pode}
                       onClick={() => toggleItem(it.id)}
                       className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border-2 ${p?.status === "feito" ? "border-tiger-500 bg-tiger-500 text-white" : p?.status === "refazer" ? "border-red-500 bg-red-50 text-red-600" : "border-ink-300 bg-white"} disabled:cursor-default`}
-                      aria-label={p ? `Desmarcar ${it.codigo}` : `Marcar ${it.codigo} como feito`}
+                      aria-label={p?.status === "feito" ? `Desmarcar ${it.codigo}` : `Marcar ${it.codigo} como feito`}
                     >
                       {p?.status === "feito" ? <Check className="size-3.5" strokeWidth={3} /> : p?.status === "refazer" ? <RotateCcw className="size-3" /> : null}
                     </button>
-                    <div className="min-w-0 text-sm">
+                    <div className="min-w-0 flex-1 text-sm">
                       <span className="mr-1.5 font-mono text-xs font-semibold text-ink-400">{it.codigo}</span>
                       <span className={p?.status === "feito" ? "text-ink-500" : "text-ink-800"}>{it.texto}</span>
                       {p?.status === "refazer" && p.observacao && <p className="mt-1 rounded-lg bg-red-50 px-2 py-1 text-xs text-red-700">Refazer: {p.observacao}</p>}
@@ -202,6 +207,16 @@ export default function DesbravadorPage() {
                         <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-1.5 py-px text-[11px] font-semibold text-amber-700">
                           <Clock className="size-3" /> aguardando o diretor
                         </span>
+                      )}
+                      {podePedirRefazer && (
+                        <div>
+                          <button
+                            onClick={() => setRefazerItem(it.id)}
+                            className="-ml-1.5 mt-0.5 inline-flex min-h-8 items-center gap-1 rounded-lg px-1.5 text-xs font-semibold text-ink-500 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <RotateCcw className="size-3" /> {p?.status === "refazer" ? "Mudar o comentário" : "Pedir para refazer"}
+                          </button>
+                        </div>
                       )}
                       {regras.get(it.id) && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -322,6 +337,14 @@ export default function DesbravadorPage() {
         userId={auth.userId}
         onSaved={() => reload(true)}
       />
+      <RefazerItemSheet
+        item={itemRefazer}
+        atual={itemRefazer ? feito(itemRefazer.id) || null : null}
+        desbravador={d}
+        podeTirar={pode}
+        onClose={() => setRefazerItem(null)}
+        onSaved={() => reload(true)}
+      />
       <RegistrarEspSheet
         open={addEsp}
         onClose={() => setAddEsp(false)}
@@ -422,6 +445,7 @@ function RegistrarEspSheet({
   const [q, setQ] = useState("");
   const [esp, setEsp] = useState<Especialidade | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [tentou, setTentou] = useState(false);
   const [dia, setDia] = useState(hojeLocal());
@@ -429,6 +453,7 @@ function RegistrarEspSheet({
   const fechar = () => {
     setEsp(null);
     setFiles([]);
+    setLinks([]);
     setQ("");
     setTentou(false);
     setDia(hojeLocal());
@@ -440,7 +465,7 @@ function RegistrarEspSheet({
     const base = n ? todas.filter((e) => normalize(e.nome).includes(n) || e.codigo.toLowerCase().includes(n)) : todas.filter((e) => obrig.includes(e.codigo));
     return base.slice(0, 60);
   }, [q, todas, obrig]);
-  const faltaAnexo = !auth.isAdmin && !files.length;
+  const faltaAnexo = !auth.isAdmin && !files.length && !links.length;
 
   async function salvar() {
     if (!esp) return;
@@ -448,7 +473,7 @@ function RegistrarEspSheet({
     if (faltaAnexo || !quandoValido(dia)) return;
     setSaving(true);
     try {
-      const arquivos = files.length ? await enviarArquivos(files, auth.userId!) : [];
+      const arquivos = await guardarComprovantes(files, links, auth.userId!);
       const agora = new Date().toISOString();
       const { error } = await sb.from("desbravador_especialidades").upsert({
         desbravador_id: desbravador.id,
@@ -509,7 +534,7 @@ function RegistrarEspSheet({
             </div>
           </div>
           <QuandoFez dia={dia} hora={hora} onDia={setDia} onHora={setHora} />
-          <AnexosPicker files={files} onChange={setFiles} obrigatorio={!auth.isAdmin} erro={tentou && faltaAnexo ? "Anexe pelo menos um comprovante para enviar." : null} />
+          <AnexosPicker files={files} onChange={setFiles} links={links} onLinks={setLinks} obrigatorio={!auth.isAdmin} erro={tentou && faltaAnexo ? "Anexe pelo menos um comprovante para enviar." : null} />
         </div>
       ) : (
         <div className="space-y-3">
@@ -578,6 +603,9 @@ function EspDetalheSheet({
   const auth = useAuth();
   const sb = supabaseBrowser();
   const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState<string[]>([]);
+  const [diaRefez, setDiaRefez] = useState(hojeLocal());
+  const [horaRefez, setHoraRefez] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [devolver, setDevolver] = useState(false);
   const [msg, setMsg] = useState("");
@@ -601,8 +629,12 @@ function EspDetalheSheet({
   // a data em que fez: o diretor sempre pode corrigir; quem lançou, enquanto não foi validada
   const podeMudarData = registro.status === "concluida" && (auth.isAdmin || (podeEsp && registro.validacao !== "aprovada"));
   const nome = (id?: string | null) => (id && nomes.get(id)) || "alguém da diretoria";
+  const nProvas = files.length + links.length;
   const fechar = () => {
     setFiles([]);
+    setLinks([]);
+    setDiaRefez(hojeLocal());
+    setHoraRefez("");
     setDevolver(false);
     setMsg("");
     setMudarData(false);
@@ -633,11 +665,39 @@ function EspDetalheSheet({
   async function anexar() {
     setEnviando(true);
     try {
-      const arqs = await enviarArquivos(files, auth.userId!);
+      const arqs = await guardarComprovantes(files, links, auth.userId!);
       await vincularAnexos(arqs, [desbravador.id], esp!.codigo, auth.userId!);
       toast.success("Comprovante anexado.");
       setFiles([]);
+      setLinks([]);
       onSaved();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  /** O desbravador refez: guarda o comprovante novo e manda de novo para o diretor. */
+  async function marcarRefeita() {
+    setEnviando(true);
+    try {
+      const r = await salvarEspecialidade({
+        codigo: esp!.codigo,
+        nome: esp!.nome,
+        estado: new Map([[desbravador.id, "feito"]]),
+        initial: new Map([[desbravador.id, "refazer"]]),
+        mensagem: "",
+        files,
+        links,
+        userId: auth.userId!,
+        isAdmin: auth.isAdmin,
+        desbravadores: [desbravador],
+        quando: { dia: diaRefez, hora: horaRefez },
+      });
+      toast.success(r.pendentes ? "Marcada como feita. O diretor vai validar." : "Especialidade registrada.");
+      onSaved();
+      fechar();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -689,12 +749,12 @@ function EspDetalheSheet({
                 Remover
               </Button>
             )}
-            {auth.isAdmin && registro.status === "concluida" && !devolver && (
+            {podeEsp && registro.status === "concluida" && !devolver && (
               <Button variant="secondary" icon={<RotateCcw className="size-4" />} onClick={() => setDevolver(true)}>
                 Refazer
               </Button>
             )}
-            {auth.isAdmin && devolver && (
+            {podeEsp && devolver && (
               <Button variant="danger" loading={acao === "devolver"} disabled={!msg.trim()} onClick={() => validar(false)}>
                 Devolver para refazer
               </Button>
@@ -704,7 +764,7 @@ function EspDetalheSheet({
                 Validar
               </Button>
             )}
-            {!auth.isAdmin && (
+            {!auth.isAdmin && !devolver && (
               <Button variant="secondary" onClick={fechar}>
                 Fechar
               </Button>
@@ -801,8 +861,9 @@ function EspDetalheSheet({
               label="O que precisa refazer? (obrigatório)"
               value={msg}
               onChange={(e) => setMsg(e.target.value)}
-              placeholder="Ex.: A foto não mostra o nó pronto. Envie outra."
-              hint="A mensagem vai para quem lançou e para a equipe da classe."
+              autoFocus
+              placeholder="Ex.: A foto não mostra o nó pronto. Faça de novo e tire outra foto."
+              hint="O desbravador e os pais leem na página de acompanhar. Quem lançou e a equipe da classe também recebem."
             />
           )}
 
@@ -811,11 +872,27 @@ function EspDetalheSheet({
             <AnexosLista anexos={anexos} nomes={nomes} />
             {podeEsp && (
               <div className="mt-3 space-y-2">
-                <AnexosPicker files={files} onChange={setFiles} titulo="Adicionar comprovante" />
-                {files.length > 0 && (
-                  <Button className="w-full" onClick={anexar} loading={enviando} icon={<Paperclip className="size-4" />}>
-                    Guardar {files.length === 1 ? "arquivo" : `${files.length} arquivos`}
-                  </Button>
+                {registro.status === "refazer" ? (
+                  <div className="space-y-4 rounded-2xl border border-ink-200 bg-ink-50/60 p-4">
+                    <div>
+                      <h4 className="font-semibold text-ink-900">O desbravador refez?</h4>
+                      <p className="text-sm text-ink-500">Coloque o comprovante novo e marque como feita. {auth.isAdmin ? "" : "Depois o diretor valida."}</p>
+                    </div>
+                    <QuandoFez dia={diaRefez} hora={horaRefez} onDia={setDiaRefez} onHora={setHoraRefez} titulo="Dia em que refez" />
+                    <AnexosPicker files={files} onChange={setFiles} links={links} onLinks={setLinks} titulo="Comprovante novo" obrigatorio={!auth.isAdmin} />
+                    <Button className="w-full" onClick={marcarRefeita} loading={enviando} disabled={(!auth.isAdmin && !nProvas) || !quandoValido(diaRefez)} icon={<Check className="size-4" />}>
+                      Marcar como feita
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <AnexosPicker files={files} onChange={setFiles} links={links} onLinks={setLinks} titulo="Adicionar comprovante" />
+                    {nProvas > 0 && (
+                      <Button className="w-full" onClick={anexar} loading={enviando} icon={<Paperclip className="size-4" />}>
+                        Guardar {nProvas === 1 ? "comprovante" : `${nProvas} comprovantes`}
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             )}

@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, Check, Plus, UserCheck } from "lucide-react";
+import { ArrowLeft, Check, Plus, UserCheck, UserSearch } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { Badge, Button, Card, EmptyState, Select, Skeleton } from "@/components/ui";
 import { EspIcon, NivelBadge } from "@/components/domain";
+import { Requisitos } from "@/components/requisitos";
+import { AtribuirEspSheet } from "@/components/atribuir-especialidade";
 import { StatusSheet, type Marca } from "@/components/status-sheet";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { useData, must } from "@/lib/use-data";
@@ -15,56 +17,19 @@ import { getCategorias, getDesbEsp, getDesbravadores, getEspecialidade, getUnida
 import { salvarEspecialidade } from "@/lib/lancamentos";
 import type { Desbravador } from "@/lib/types";
 
-function Requisitos({ texto }: { texto: string }) {
-  const linhas = texto.split("\n").filter((l) => l.trim());
-  if (!linhas.length) return <p className="text-ink-500">Os requisitos desta especialidade ainda não foram cadastrados.</p>;
-  return (
-    <div className="space-y-2 text-[15px] leading-relaxed text-ink-800">
-      {linhas.map((l, i) => {
-        const nivel = (l.match(/^ */)?.[0].length || 0) / 2;
-        const t = l.trim();
-        if (t.startsWith("## "))
-          return (
-            <h3 key={i} className="pt-3 font-display text-base font-semibold uppercase tracking-wide text-tiger-700">
-              {t.slice(3)}
-            </h3>
-          );
-        const m = /^(\d+\.|[a-z]\)|•)\s+(.*)$/.exec(t);
-        if (!m)
-          return (
-            <p key={i} className="text-ink-600" style={{ marginLeft: nivel * 20 }}>
-              {t}
-            </p>
-          );
-        return (
-          <div key={i} className="flex gap-2.5" style={{ marginLeft: nivel * 22 }}>
-            <span
-              className={
-                nivel === 0 ? "mt-px grid size-6 shrink-0 place-items-center rounded-full bg-tiger-100 text-xs font-bold text-tiger-800" : "w-5 shrink-0 text-right text-sm font-semibold text-ink-400"
-              }
-            >
-              {m[1] === "•" ? "•" : m[1].replace(".", "")}
-            </span>
-            <span className="min-w-0">{m[2]}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function EspecialidadePage() {
   const { codigo } = useParams<{ codigo: string }>();
   const auth = useAuth();
   const sb = supabaseBrowser();
   const gerenciaveis = auth.classes.filter((c) => auth.canManageClass(c.id));
-  // o capelão (e o diretor) entregam para qualquer desbravador do clube
-  const clubeTodo = auth.isCapelao || auth.isAdmin;
-  const podeLancar = gerenciaveis.length > 0 || auth.unidadeIds.length > 0 || auth.isCapelao;
+  // capelão, secretaria e diretor registram para qualquer desbravador do clube
+  const clubeTodo = auth.registraClubeTodo;
+  const podeLancar = gerenciaveis.length > 0 || auth.unidadeIds.length > 0 || auth.registraClubeTodo;
   // turma = uma classe (instrutor/diretor), uma unidade (conselheiro) ou o clube todo (capelão/diretor)
-  const [grupo, setGrupo] = useState<string>(gerenciaveis[0] ? `c:${gerenciaveis[0].id}` : auth.unidadeIds[0] ? `u:${auth.unidadeIds[0]}` : auth.isCapelao ? "t:clube" : "");
+  const [grupo, setGrupo] = useState<string>(gerenciaveis[0] ? `c:${gerenciaveis[0].id}` : auth.unidadeIds[0] ? `u:${auth.unidadeIds[0]}` : auth.registraClubeTodo ? "t:clube" : "");
   const classeSel = grupo.startsWith("c:") && auth.canManageClass(Number(grupo.slice(2))) ? Number(grupo.slice(2)) : "";
   const [aberto, setAberto] = useState(false);
+  const [especificos, setEspecificos] = useState(false);
 
   const { data, loading, reload } = useData(async () => {
     const [esp, cats, vinc] = await Promise.all([
@@ -89,6 +54,7 @@ export default function EspecialidadePage() {
       ),
     [data, grupo, auth]
   );
+  const registraveis = useMemo(() => (data?.desb || []).filter((d) => auth.canRegistrarEsp(d)), [data, auth]);
   const nomeUnidade = (id: string) => (data?.unidades || []).find((u) => u.id === id)?.nome || "";
   const grupos = [
     ...gerenciaveis.map((c) => ({ v: `c:${c.id}`, nome: `Classe ${c.nome}` })),
@@ -130,10 +96,10 @@ export default function EspecialidadePage() {
   const naClasse = (cid: number) => data.vinc.some((v) => v.class_id === cid);
   const concluiram = (data.feitos || []).filter((f) => f.status === "concluida");
 
-  async function salvar(estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }) {
+  async function salvar(estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }, links: string[]) {
     const daTurma = new Map([...estado].filter(([id]) => desbDaClasse.some((d) => d.id === id)));
     try {
-      const r = await salvarEspecialidade({ codigo: esp.codigo, nome: esp.nome, estado: daTurma, initial, mensagem, files, userId: auth.userId!, isAdmin: auth.isAdmin, desbravadores: desbDaClasse, quando });
+      const r = await salvarEspecialidade({ codigo: esp.codigo, nome: esp.nome, estado: daTurma, initial, mensagem, files, links, userId: auth.userId!, isAdmin: auth.isAdmin, desbravadores: desbDaClasse, quando });
       toast.success(r.pendentes ? "Enviado para a validação do diretor." : "Registro salvo.");
       reload(true);
     } catch (e) {
@@ -199,9 +165,11 @@ export default function EspecialidadePage() {
               <Button className="w-full" icon={<UserCheck className="size-4" />} onClick={() => setAberto(true)} disabled={!desbDaClasse.length}>
                 Marcar quem concluiu
               </Button>
+              <Button variant="secondary" className="w-full" icon={<UserSearch className="size-4" />} onClick={() => setEspecificos(true)} disabled={!registraveis.length}>
+                Escolher desbravadores pelo nome
+              </Button>
               {!desbDaClasse.length && <p className="text-xs text-ink-500">Ainda não há desbravadores cadastrados aqui.</p>}
-              {auth.isCapelao && !auth.isAdmin && <p className="text-xs text-ink-500">Como capelão, você pode entregar para qualquer desbravador: escolha a turma ou o clube todo e marque quem concluiu.</p>}
-              {!auth.isAdmin && <p className="text-xs text-ink-500">Você anexa o comprovante e o diretor valida.</p>}
+                            {!auth.isAdmin && <p className="text-xs text-ink-500">Você anexa o comprovante (foto, vídeo, arquivo ou link) e o diretor valida.</p>}
               {!classeSel ? null : naClasse(Number(classeSel)) ? (
                 <p className="flex items-center gap-1.5 text-sm text-emerald-700">
                   <Check className="size-4" /> Já está nas especialidades da classe
@@ -266,10 +234,12 @@ export default function EspecialidadePage() {
         desbravadores={desbDaClasse}
         initial={initial}
         isAdmin={auth.isAdmin}
+        podeRefazer
         onSave={salvar}
         comAnexos
         pendentes={pendentes}
       />
+      <AtribuirEspSheet open={especificos} onClose={() => setEspecificos(false)} esp={esp} desbravadores={registraveis} feitos={data.feitos} onSaved={() => reload(true)} />
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function AcompanhamentoCard({ d, userId }: { d: Desbravador; userId: stri
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      toast.success("Link copiado. Cole no WhatsApp dos responsáveis.");
+      toast.success("Link copiado. Cole no WhatsApp dos pais ou do desbravador.");
     } catch {
       toast.error("Não foi possível copiar. Segure o dedo no link para copiar.");
     }
@@ -48,8 +48,8 @@ export function AcompanhamentoCard({ d, userId }: { d: Desbravador; userId: stri
           <Link2 className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-display text-lg font-semibold uppercase tracking-wide">Acompanhamento dos responsáveis</h2>
-          <p className="text-sm text-ink-500">Os responsáveis abrem o link sem senha e veem só o progresso do caderno e das especialidades.</p>
+          <h2 className="font-display text-lg font-semibold uppercase tracking-wide">Página do desbravador e dos pais</h2>
+          <p className="text-sm text-ink-500">O desbravador e os pais abrem o link sem senha. Lá aparecem o caderno, as especialidades com os comprovantes, o que precisa refazer e o porquê, e todas as especialidades com os requisitos. Ninguém consegue mudar nada por ele.</p>
         </div>
       </div>
       {erro ? (

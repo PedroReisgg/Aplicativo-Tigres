@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Award, BookOpen, Check, ChevronDown, Clock, Download, HandCoins, Library, RotateCcw } from "lucide-react";
-import { Card, ClawMarks, ProgressBar, Skeleton, cn } from "@/components/ui";
+import { Award, BookOpen, Check, ChevronDown, ChevronRight, Clock, Download, HandCoins, Library, Paperclip, RotateCcw } from "lucide-react";
+import { Card, ProgressBar, Skeleton, cn } from "@/components/ui";
 import { EspIcon } from "@/components/domain";
 import { useData } from "@/lib/use-data";
-import { carregarAcompanhamento, type AcompanhamentoDados } from "@/lib/acompanhamento";
-import { isoToBr } from "@/lib/format";
+import { EspecialidadeSheet, RecadoRefazer } from "@/components/acompanhar/especialidade";
+import { carregarAcompanhamento, carregarExtras, type AcompanhamentoDados, type AcompanhamentoExtras } from "@/lib/acompanhamento";
+import { isoToBr, plural } from "@/lib/format";
 import { tamanhoTexto } from "@/lib/anexos";
 import { reais } from "@/lib/pix";
 import { PixBox } from "@/components/pix-box";
@@ -16,46 +17,34 @@ type Item = AcompanhamentoDados["itens"][number];
 
 const situacao = (i: Pick<Item, "status" | "validacao">) => (i.status === "feito" ? (i.validacao === "pendente" ? "aguardando" : "feito") : i.status === "refazer" ? "refazer" : "falta");
 
-/** Página que os responsáveis abrem pelo link (sem login): só o progresso do desbravador. */
+/** Página que o desbravador e os responsáveis abrem pelo link (sem login). Só leitura. */
 export default function AcompanharPage() {
   const { token } = useParams<{ token: string }>();
   const { data, loading, error } = useData(() => carregarAcompanhamento(token), [token]);
 
-  return (
-    <main className="min-h-dvh bg-ink-50">
-      <header className="relative overflow-hidden bg-gradient-to-br from-tiger-600 via-tiger-700 to-[#7a2a08] px-4 pb-20 pt-[max(1.5rem,env(safe-area-inset-top))] text-white">
-        <ClawMarks className="pointer-events-none absolute -right-10 -top-6 h-[260px] w-[260px] rotate-[18deg] text-black/10" />
-        <div className="relative mx-auto flex max-w-3xl items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/logo.webp" alt="Tigres do Riacho" width={56} height={56} className="size-14 drop-shadow-lg" />
-          <div>
-            <div className="font-display text-xl font-semibold uppercase leading-none tracking-wide">Tigres do Riacho</div>
-            <div className="mt-1 text-sm text-white/75">Acompanhamento do desbravador</div>
-          </div>
-        </div>
-      </header>
-      <div className="relative mx-auto -mt-14 max-w-3xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
-        {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-36" />
-            <Skeleton className="h-64" />
-          </div>
-        ) : error || !data ? (
-          <Card className="p-6 text-center">
-            <h1 className="font-display text-2xl font-semibold uppercase tracking-wide">Link indisponível</h1>
-            <p className="mt-2 text-sm text-ink-600">
-              {error ? "Não conseguimos carregar agora. Tente de novo em alguns minutos." : "Este link não existe mais ou foi trocado. Peça o link novo ao conselheiro ou à diretoria do clube."}
-            </p>
-          </Card>
-        ) : (
-          <Conteudo d={data} token={token} />
-        )}
+  if (loading)
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-36" />
+        <Skeleton className="h-64" />
       </div>
-    </main>
-  );
+    );
+  if (error || !data)
+    return (
+      <Card className="p-6 text-center">
+        <h1 className="font-display text-2xl font-semibold uppercase tracking-wide">Link indisponível</h1>
+        <p className="mt-2 text-sm text-ink-600">
+          {error ? "Não conseguimos carregar agora. Tente de novo em alguns minutos." : "Este link não existe mais ou foi trocado. Peça o link novo ao conselheiro ou à diretoria do clube."}
+        </p>
+      </Card>
+    );
+  return <Conteudo d={data} token={token} />;
 }
 
 function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
+  // o comentário do refazer e os comprovantes vêm do servidor; se falhar, a página continua funcionando
+  const { data: extras } = useData(() => carregarExtras(token), [token]);
+  const [esp, setEsp] = useState<{ codigo: string; nome: string } | null>(null);
   const [abertas, setAbertas] = useState<Record<string, boolean>>({});
   const regular = d.itens.filter((i) => !i.avancada);
   const avancada = d.itens.filter((i) => i.avancada);
@@ -97,8 +86,11 @@ function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
         </div>
       </Card>
 
+      <ParaFazer d={d} extras={extras} onEsp={setEsp} />
+
       <section>
-        <h2 className="mb-3 font-display text-xl font-semibold uppercase tracking-wide">Especialidades</h2>
+        <h2 className="mb-1 font-display text-xl font-semibold uppercase tracking-wide">Minhas especialidades</h2>
+        {d.especialidades.length > 0 && <p className="mb-3 text-sm text-ink-500">Toque em uma para ver os comprovantes e como ela está.</p>}
         {!d.especialidades.length ? (
           <Card className="p-6 text-center text-sm text-ink-500">
             <Award className="mx-auto mb-2 size-6 text-ink-300" />
@@ -107,23 +99,32 @@ function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
         ) : (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {d.especialidades.map((e) => (
-              <Card key={e.codigo} className="flex flex-col items-center p-3 text-center">
-                <EspIcon esp={e} size={56} />
-                <div className="mt-2 line-clamp-2 text-xs font-semibold leading-snug">{e.nome}</div>
-                <div className="mt-1 text-[11px]">
-                  {e.status === "refazer" ? (
-                    <span className="font-semibold text-red-600">Em revisão</span>
-                  ) : e.validacao === "pendente" ? (
-                    <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                      <Clock className="size-3" /> Aguardando validação
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <Check className="size-3" /> {isoToBr(e.concluida_em)}
-                    </span>
-                  )}
-                </div>
-              </Card>
+              <button key={e.codigo} onClick={() => setEsp(e)} className="group rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tiger-500">
+                <Card className="flex h-full flex-col items-center p-3 text-center transition-shadow group-hover:shadow-lift">
+                  <EspIcon esp={e} size={56} />
+                  <div className="mt-2 line-clamp-2 text-xs font-semibold leading-snug">{e.nome}</div>
+                  <div className="mt-auto pt-1.5 text-[11px]">
+                    {e.status === "refazer" ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-red-700">
+                        <RotateCcw className="size-3" /> Precisa refazer
+                      </span>
+                    ) : e.validacao === "pendente" ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                        <Clock className="size-3" /> Esperando o diretor
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        <Check className="size-3" /> Aceita · {isoToBr(e.concluida_em)}
+                      </span>
+                    )}
+                    {!!extras?.comprovantes[e.codigo] && (
+                      <span className="mt-0.5 flex items-center justify-center gap-1 text-ink-500">
+                        <Paperclip className="size-3" /> {plural(extras.comprovantes[e.codigo], "comprovante", "comprovantes")}
+                      </span>
+                    )}
+                  </div>
+                </Card>
+              </button>
             ))}
           </div>
         )}
@@ -181,7 +182,11 @@ function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
                             <span className={s === "feito" ? "text-ink-500" : "text-ink-800"}>{i.texto}</span>
                             {escolhas.get(i.id) && <div className="mt-0.5 text-xs font-medium text-tiger-700">Especialidade escolhida: {escolhas.get(i.id)!.join(", ")}</div>}
                             {s === "aguardando" && <div className="mt-0.5 text-xs text-amber-700">Aguardando validação do diretor</div>}
-                            {s === "refazer" && <div className="mt-0.5 text-xs text-red-700">Precisa ser refeito</div>}
+                            {s === "refazer" && (
+                              <div className="mt-1.5">
+                                <RecadoRefazer r={extras?.itens[i.id]} />
+                              </div>
+                            )}
                           </div>
                         </li>
                       );
@@ -194,8 +199,113 @@ function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
         </div>
       </section>
       <DoClube token={token} />
+      <EspecialidadeSheet token={token} codigo={esp?.codigo || null} nome={esp?.nome} onClose={() => setEsp(null)} />
       <p className="text-center text-xs text-ink-400">Dúvidas? Fale com o conselheiro ou com a diretoria do clube.</p>
     </div>
+  );
+}
+
+/** O que o desbravador precisa fazer agora: primeiro o que voltou para refazer, depois os próximos itens do caderno. */
+function ParaFazer({ d, extras, onEsp }: { d: AcompanhamentoDados; extras: AcompanhamentoExtras | null; onEsp: (e: { codigo: string; nome: string }) => void }) {
+  const [todos, setTodos] = useState(false);
+  const esps = d.especialidades.filter((e) => e.status === "refazer");
+  const itens = d.itens.filter((i) => i.status === "refazer");
+  const total = esps.length + itens.length;
+  const regular = d.itens.filter((i) => !i.avancada && situacao(i) === "falta");
+  // terminou a classe regular: mostra a avançada
+  const falta = regular.length ? regular : d.itens.filter((i) => situacao(i) === "falta");
+  const aFazer = todos ? falta : falta.slice(0, 3);
+  if (!d.itens.length && !total) return null;
+  return (
+    <>
+      <section aria-labelledby="refazer-titulo">
+        <h2 id="refazer-titulo" className="mb-3 flex items-center gap-2 font-display text-xl font-semibold uppercase tracking-wide">
+          Para refazer
+          {total > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-red-600 px-1.5 font-sans text-sm font-bold text-white">{total}</span>}
+        </h2>
+        {!total ? (
+          <Card className="flex items-center gap-3 p-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+              <Check className="size-5" strokeWidth={3} />
+            </span>
+            <div className="text-sm">
+              <div className="font-semibold text-ink-900">Nada para refazer</div>
+              <div className="text-ink-500">Quando o clube pedir para arrumar alguma coisa, o recado aparece aqui.</div>
+            </div>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            <ol className="grid grid-cols-3 gap-2 text-center text-xs font-medium text-ink-700">
+              {["Leia o recado", "Faça de novo", "Entregue ao seu instrutor"].map((t, i) => (
+                <li key={t} className="flex flex-col items-center gap-1.5">
+                  <span className="grid size-8 place-items-center rounded-full bg-tiger-600 font-display text-lg font-semibold text-white">{i + 1}</span>
+                  {t}
+                </li>
+              ))}
+            </ol>
+            {esps.map((e) => (
+              <Card key={e.codigo} className="p-4">
+                <div className="flex items-center gap-3">
+                  <EspIcon esp={e} size={52} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-500">Especialidade</div>
+                    <h3 className="font-semibold leading-snug text-ink-900">{e.nome}</h3>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <RecadoRefazer r={extras?.especialidades[e.codigo]} />
+                </div>
+                <button onClick={() => onEsp(e)} className="mt-3 flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-ink-200 bg-white text-sm font-semibold text-ink-800 hover:bg-ink-50">
+                  Ver a especialidade <ChevronRight className="size-4" />
+                </button>
+              </Card>
+            ))}
+            {itens.map((i) => (
+              <Card key={i.id} className="p-4">
+                <div className="flex gap-3">
+                  <span className="grid size-[52px] shrink-0 place-items-center rounded-2xl bg-tiger-50 text-tiger-700">
+                    <BookOpen className="size-6" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-500">
+                      Caderno, item {i.codigo}
+                    </div>
+                    <h3 className="text-[15px] font-semibold leading-snug text-ink-900">{i.texto}</h3>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <RecadoRefazer r={extras?.itens[i.id]} />
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {falta.length > 0 && (
+        <section aria-labelledby="fazer-titulo">
+          <h2 id="fazer-titulo" className="mb-3 font-display text-xl font-semibold uppercase tracking-wide">
+            A fazer no caderno
+          </h2>
+          <Card className="overflow-hidden">
+            <ul className="divide-y divide-ink-100">
+              {aFazer.map((i) => (
+                <li key={i.id} className="flex gap-3 px-4 py-3 text-sm">
+                  <span className="mt-0.5 h-fit shrink-0 rounded-lg bg-ink-100 px-2 py-0.5 font-mono text-xs font-semibold text-ink-600">{i.codigo}</span>
+                  <span className="min-w-0 text-ink-800">{i.texto}</span>
+                </li>
+              ))}
+            </ul>
+            {falta.length > 3 && (
+              <button onClick={() => setTodos((t) => !t)} aria-expanded={todos} className="flex h-11 w-full items-center justify-center gap-1.5 border-t border-ink-100 text-sm font-semibold text-tiger-700 hover:bg-tiger-50">
+                {todos ? "Mostrar menos" : `Ver os ${falta.length} itens que faltam`}
+                <ChevronDown className={cn("size-4 transition-transform", todos && "rotate-180")} />
+              </button>
+            )}
+          </Card>
+        </section>
+      )}
+    </>
   );
 }
 
