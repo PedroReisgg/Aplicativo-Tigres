@@ -11,6 +11,7 @@ import { carregarAcompanhamento, carregarExtras, type AcompanhamentoDados, type 
 import { isoToBr, plural } from "@/lib/format";
 import { tamanhoTexto } from "@/lib/anexos";
 import { reais } from "@/lib/pix";
+import { ResultadoUniforme } from "@/components/uniforme/resultado";
 import { PixBox } from "@/components/pix-box";
 
 type Item = AcompanhamentoDados["itens"][number];
@@ -87,6 +88,15 @@ function Conteudo({ d, token }: { d: AcompanhamentoDados; token: string }) {
       </Card>
 
       <ParaFazer d={d} extras={extras} onEsp={setEsp} />
+
+      {extras?.uniforme && (
+        <section aria-labelledby="uniforme-titulo">
+          <h2 id="uniforme-titulo" className="mb-3 font-display text-xl font-semibold uppercase tracking-wide">
+            Meu uniforme de gala
+          </h2>
+          <ResultadoUniforme i={extras.uniforme} nome={d.nome} />
+        </section>
+      )}
 
       <section>
         <h2 className="mb-1 font-display text-xl font-semibold uppercase tracking-wide">Minhas especialidades</h2>

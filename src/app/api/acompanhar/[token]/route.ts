@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Complemento da página de acompanhar: o comentário de quem mandou refazer (caderno e especialidades)
- * e quantos comprovantes cada especialidade tem.
+ * e quantos comprovantes cada especialidade tem, e a última inspeção do uniforme de gala.
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -13,11 +13,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     const link = await desbravadorDoLink(token);
     if (!link) return linkInvalido();
     const { db, id } = link;
-    const [espR, itemR, anexoR, logR] = await Promise.all([
+    const [espR, itemR, anexoR, logR, uniR] = await Promise.all([
       db.from("desbravador_especialidades").select("especialidade_codigo, observacao").eq("desbravador_id", id).eq("status", "refazer"),
       db.from("caderno_progresso").select("item_id, observacao, caderno_itens(codigo)").eq("desbravador_id", id).eq("status", "refazer"),
       db.from("especialidade_anexos").select("especialidade_codigo").eq("desbravador_id", id),
       db.from("registro_atividades").select("tipo, alvo, autor_nome, created_at").eq("desbravador_id", id).eq("acao", "devolveu").order("created_at", { ascending: false }).limit(300),
+      db.from("uniforme_inspecoes").select("modelo, itens, comentario, feita_em, autor_nome, alterado_em, alterado_por_nome").eq("desbravador_id", id).order("feita_em", { ascending: false }).limit(1),
     ]);
     if (espR.error || itemR.error) throw new Error(espR.error?.message || itemR.error?.message);
 
@@ -30,6 +31,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
     const comprovantes: Record<string, number> = {};
     (anexoR.data || []).forEach((a) => (comprovantes[a.especialidade_codigo] = (comprovantes[a.especialidade_codigo] || 0) + 1));
 
+    const uni = uniR.data?.[0];
     return NextResponse.json(
       {
         especialidades: Object.fromEntries(
@@ -43,6 +45,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ token: 
           }),
         ),
         comprovantes,
+        // sem o SQL 0009 a consulta falha e a parte do uniforme só não aparece
+        uniforme: uni ? { ...uni, autor_nome: nomeCurto(uni.autor_nome), alterado_por_nome: nomeCurto(uni.alterado_por_nome) } : null,
       },
       { headers: SEM_CACHE },
     );

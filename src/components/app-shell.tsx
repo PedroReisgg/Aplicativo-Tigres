@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Award, Bell, BookOpen, Boxes, CalendarDays, ClipboardList, Flag, HandCoins, Home, Library, LogOut, Menu, ShieldCheck, UserRound, Users, X, Download } from "lucide-react";
+import { Award, Bell, BookOpen, Boxes, CalendarDays, ClipboardList, Flag, HandCoins, Home, Library, LogOut, Menu, ShieldCheck, UserRound, Users, X, Download, Shirt } from "lucide-react";
 import { useAuth } from "./auth-provider";
 import { Avatar, cn } from "./ui";
 import { funcoesTexto } from "@/lib/types";
@@ -18,6 +18,7 @@ const NAV: Item[] = [
   { href: "/especialidades", label: "Especialidades", icon: Award, show: (a) => a.isActive },
   { href: "/desbravadores", label: "Desbravadores", icon: Users, show: (a) => a.isActive },
   { href: "/unidades", label: "Unidades", icon: Flag, show: (a) => a.isActive },
+  { href: "/uniformes", label: "Uniformes", icon: Shirt, show: (a) => a.isActive },
   { href: "/agenda", label: "Agenda", icon: CalendarDays, show: (a) => a.isActive },
   { href: "/programacao", label: "Programação", icon: ClipboardList, show: (a) => a.isActive },
   { href: "/biblioteca", label: "Biblioteca", icon: Library, show: (a) => a.isActive },
@@ -77,7 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="text-xs text-ink-400">Clube de Desbravadores</div>
           </div>
         </Link>
-        <nav className="flex-1 space-y-1 px-3" aria-label="Principal">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3" aria-label="Principal">
           {items.map((i) => (
             <Link
               key={i.href}
