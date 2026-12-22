@@ -93,6 +93,8 @@ export interface DadosLivro {
   descricao: string | null;
   categoria: string | null;
   exemplares: number;
+  livro_do_ano: number | null;
+  classes: number[];
 }
 
 /** Cria ou atualiza o livro. Envia a capa/PDF novos e só depois apaga os antigos. */
@@ -107,7 +109,11 @@ export async function salvarLivro(opts: {
   const { livro, dados } = opts;
   const novos: string[] = [];
   try {
-    const campos: Partial<Livro> = { ...dados };
+    const { livro_do_ano, classes, ...basicos } = dados;
+    const campos: Partial<Livro> = { ...basicos };
+    // só manda o que mudou: assim o cadastro continua funcionando num banco ainda sem o SQL 0010
+    if (livro_do_ano !== (livro?.livro_do_ano ?? null)) campos.livro_do_ano = livro_do_ano;
+    if (classes.join() !== (livro?.classes || []).join()) campos.classes = classes;
     if (opts.capa) {
       const p = await enviar("capas", opts.capa);
       novos.push(p);
@@ -127,6 +133,7 @@ export async function salvarLivro(opts: {
     const r = livro
       ? await sb().from("livros").update(campos).eq("id", livro.id).select("*").single()
       : await sb().from("livros").insert(campos).select("*").single();
+    if (r.error && /livro_do_ano|classes/.test(r.error.message)) throw new Error("Para marcar o livro do ano e as classes, o diretor precisa rodar o SQL 0010 no banco.");
     const salvo = must(r) as Livro;
     if (livro) {
       await apagarArquivos([

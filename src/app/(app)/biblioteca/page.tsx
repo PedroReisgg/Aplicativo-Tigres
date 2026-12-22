@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { BookOpen, Download, FileText, History, ImagePlus, Library, Pencil, Plus, RotateCcw, Trash2, Undo2, Upload, UserRound } from "lucide-react";
+import { BookOpen, Check, Download, FileText, History, ImagePlus, Library, Pencil, Plus, RotateCcw, Trash2, Undo2, Upload, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { Avatar, Badge, Button, Card, Confirm, EmptyState, Input, PageHeader, SearchInput, Sheet, Skeleton, Tabs, Textarea, cn } from "@/components/ui";
 import { useData } from "@/lib/use-data";
-import { getDesbravadores } from "@/lib/api";
+import { getClasses, getDesbravadores } from "@/lib/api";
 import {
   baixarPdf,
   desfazerDevolucao,
@@ -23,7 +23,9 @@ import {
 } from "@/lib/biblioteca";
 import { tamanhoTexto } from "@/lib/anexos";
 import { isoToBr, normalize, timeAgo } from "@/lib/format";
-import type { Desbravador, Emprestimo, Livro, LivroHistorico } from "@/lib/types";
+import type { Classe, Desbravador, Emprestimo, Livro, LivroHistorico } from "@/lib/types";
+
+const anoValido = (a: string) => /^(19[5-9]\d|20\d\d)$/.test(a);
 
 type Aba = "livros" | "emprestimos" | "historico";
 
@@ -33,6 +35,7 @@ type Dados = {
   historico: LivroHistorico[];
   capas: Map<string, string>;
   desb: Desbravador[];
+  classes: Classe[];
 };
 
 const hojeIso = () => {
@@ -50,8 +53,8 @@ export default function BibliotecaPage() {
   const [emprestando, setEmprestando] = useState<Livro | "escolher" | null>(null);
 
   const { data, loading, error, reload } = useData<Dados>(async () => {
-    const [livros, emprestimos, historico, desb] = await Promise.all([getLivros(), getEmprestimos(), getHistorico(undefined, 300), getDesbravadores().catch(() => [])]);
-    return { livros, emprestimos, historico, desb, capas: await linksDasCapas(livros) };
+    const [livros, emprestimos, historico, desb, classes] = await Promise.all([getLivros(), getEmprestimos(), getHistorico(undefined, 300), getDesbravadores().catch(() => []), getClasses().catch(() => [])]);
+    return { livros, emprestimos, historico, desb, classes, capas: await linksDasCapas(livros) };
   }, [auth.isActive]);
 
   const ativos = useMemo(() => (data?.emprestimos || []).filter((e) => !e.devolvido_em), [data]);
@@ -148,7 +151,7 @@ export default function BibliotecaPage() {
           ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {lista.map((l) => (
-                <CartaoLivro key={l.id} livro={l} capa={l.capa_path ? data.capas.get(l.capa_path) : undefined} fora={foraPorLivro.get(l.id) || 0} onAbrir={() => setAberto(l)} />
+                <CartaoLivro classes={data.classes} key={l.id} livro={l} capa={l.capa_path ? data.capas.get(l.capa_path) : undefined} fora={foraPorLivro.get(l.id) || 0} onAbrir={() => setAberto(l)} />
               ))}
             </div>
           )}
@@ -175,6 +178,7 @@ export default function BibliotecaPage() {
         alvo={editando}
         capaAtual={editando && editando !== "novo" && editando.capa_path ? data?.capas.get(editando.capa_path) : undefined}
         categorias={categorias}
+        classes={data?.classes || []}
         onClose={() => setEditando(null)}
         onSalvo={(l, novo) => {
           setEditando(null);
@@ -260,7 +264,21 @@ function BotaoBaixar({ livro, size = "sm", className }: { livro: Livro; size?: "
   );
 }
 
-function CartaoLivro({ livro, capa, fora, onAbrir }: { livro: Livro; capa?: string; fora: number; onAbrir: () => void }) {
+/** Livro do ano e classes: é o que decide onde ele aparece na Biblioteca do link do desbravador. */
+function Marcas({ livro, classes }: { livro: Livro; classes: Classe[] }) {
+  return (
+    <>
+      {livro.livro_do_ano && <Badge tone="green">Livro do ano {livro.livro_do_ano}</Badge>}
+      {classes
+        .filter((c) => livro.classes?.includes(c.id))
+        .map((c) => (
+          <Badge key={c.id}>{c.nome}</Badge>
+        ))}
+    </>
+  );
+}
+
+function CartaoLivro({ livro, capa, fora, classes, onAbrir }: { livro: Livro; capa?: string; fora: number; classes: Classe[]; onAbrir: () => void }) {
   return (
     <div className="flex min-w-0 flex-col">
       <button onClick={onAbrir} className="group rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tiger-500 focus-visible:ring-offset-2" aria-label={`Abrir ${livro.titulo}`}>
@@ -271,6 +289,7 @@ function CartaoLivro({ livro, capa, fora, onAbrir }: { livro: Livro; capa?: stri
       </button>
       {livro.autor && <p className="truncate text-sm text-ink-500">{livro.autor}</p>}
       <div className="mt-1.5 flex flex-wrap gap-1">
+        <Marcas livro={livro} classes={classes} />
         {livro.pdf_path ? <Badge tone="tiger">PDF {tamanhoTexto(livro.pdf_tamanho)}</Badge> : <Badge>Sem PDF</Badge>}
         <Disponibilidade livro={livro} fora={fora} />
       </div>
@@ -329,6 +348,7 @@ function DetalheLivro({
         <Capa livro={livro} url={capa} className="mx-auto w-40 shrink-0 sm:mx-0" />
         <div className="min-w-0 flex-1 space-y-3">
           <div className="flex flex-wrap gap-1.5">
+            <Marcas livro={livro} classes={dados.classes} />
             {livro.categoria && <Badge tone="blue">{livro.categoria}</Badge>}
             {livro.pdf_path ? <Badge tone="tiger">PDF {tamanhoTexto(livro.pdf_tamanho)}</Badge> : <Badge>Sem PDF</Badge>}
             <Disponibilidade livro={livro} fora={fora} />
@@ -632,6 +652,7 @@ function EditarLivro({
   alvo,
   capaAtual,
   categorias,
+  classes,
   onClose,
   onSalvo,
   onExcluido,
@@ -639,6 +660,7 @@ function EditarLivro({
   alvo: Livro | "novo" | null;
   capaAtual?: string;
   categorias: string[];
+  classes: Classe[];
   onClose: () => void;
   onSalvo: (l: Livro, novo: boolean) => void;
   onExcluido: () => void;
@@ -651,6 +673,9 @@ function EditarLivro({
   const [categoria, setCategoria] = useState("");
   const [descricao, setDescricao] = useState("");
   const [exemplares, setExemplares] = useState("0");
+  const [ano, setAno] = useState("");
+  const [marcadas, setMarcadas] = useState<number[]>([]);
+  const [erroAno, setErroAno] = useState<string | null>(null);
   const [capa, setCapa] = useState<File | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [tirarCapa, setTirarCapa] = useState(false);
@@ -669,6 +694,9 @@ function EditarLivro({
     setCategoria(livro?.categoria || "");
     setDescricao(livro?.descricao || "");
     setExemplares(String(livro?.exemplares ?? 0));
+    setAno(livro?.livro_do_ano ? String(livro.livro_do_ano) : "");
+    setMarcadas(livro?.classes || []);
+    setErroAno(null);
     setCapa(null);
     setPdf(null);
     setTirarCapa(false);
@@ -698,6 +726,10 @@ function EditarLivro({
       setErroTitulo("Escreva o nome do livro.");
       return;
     }
+    if (ano && !anoValido(ano)) {
+      setErroAno("Escreva o ano com 4 números.");
+      return;
+    }
     setBusy(true);
     try {
       const salvo = await salvarLivro({
@@ -708,6 +740,8 @@ function EditarLivro({
           categoria: categoria.trim() || null,
           descricao: descricao.trim() || null,
           exemplares: Math.max(0, Math.floor(Number(exemplares) || 0)),
+          livro_do_ano: ano ? Number(ano) : null,
+          classes: marcadas,
         },
         capa,
         pdf,
@@ -826,6 +860,45 @@ function EditarLivro({
                 hint="Quantos o clube tem para emprestar. 0 = só o PDF."
               />
             </div>
+            <fieldset className="space-y-4 rounded-xl border border-ink-200 p-4">
+              <legend className="px-1 text-sm font-semibold text-ink-900">No link dos desbravadores</legend>
+              <Input
+                label="Livro do ano de"
+                inputMode="numeric"
+                value={ano}
+                error={erroAno}
+                onChange={(e) => (setAno(e.target.value.replace(/\D/g, "").slice(0, 4)), setErroAno(null))}
+                onBlur={() => ano && !anoValido(ano) && setErroAno("Escreva o ano com 4 números.")}
+                placeholder={`Ex.: ${new Date().getFullYear()}`}
+                hint="Deixe vazio se não for o livro do ano."
+              />
+              <div role="group" aria-labelledby="classes-livro">
+                <div id="classes-livro" className="mb-1.5 text-sm font-medium text-ink-800">
+                  Classes que usam este livro
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {classes.map((c) => {
+                    const sim = marcadas.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={sim}
+                        onClick={() => setMarcadas((m) => (sim ? m.filter((x) => x !== c.id) : [...m, c.id].sort((a, b) => a - b)))}
+                        className={cn(
+                          "inline-flex h-10 items-center gap-2 rounded-xl border px-3 text-sm font-semibold",
+                          sim ? "border-tiger-500 bg-tiger-50 text-tiger-800" : "border-ink-200 bg-white text-ink-600 hover:bg-ink-50",
+                        )}
+                      >
+                        {sim ? <Check className="size-4" /> : <span className="size-2.5 rounded-sm" style={{ background: c.cor }} />}
+                        {c.nome}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[13px] text-ink-500">Cada desbravador vê os livros da sua classe. Sem nenhuma classe marcada, o livro aparece para todos.</p>
+              </div>
+            </fieldset>
             <Textarea label="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} maxLength={2000} placeholder="Sobre o que é o livro, para quem é indicado…" />
 
             <div>
