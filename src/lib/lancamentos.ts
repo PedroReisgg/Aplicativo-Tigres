@@ -2,9 +2,12 @@
 
 import { supabaseBrowser } from "./supabase/client";
 import { adminIds, notificar, staffIdsDaClasse } from "./api";
-import { enviarArquivos, vincularAnexos } from "./anexos";
+import { guardarComprovantes, vincularAnexos } from "./anexos";
 import { hojeLocal } from "./format";
 import type { Desbravador } from "./types";
+
+/** Troca o erro técnico de permissão por uma frase clara. */
+export const erroDoBanco = (m: string) => (/row-level|permission denied/i.test(m) ? "Seu acesso não permite esta mudança para este desbravador." : m);
 
 export type Marca = "feito" | "refazer";
 
@@ -19,6 +22,8 @@ export async function salvarEspecialidade(o: {
   initial: Map<string, Marca>;
   mensagem: string;
   files: File[];
+  /** links usados como comprovante (Google Docs, YouTube…) */
+  links?: string[];
   userId: string;
   isAdmin: boolean;
   desbravadores: Desbravador[];
@@ -36,10 +41,10 @@ export async function salvarEspecialidade(o: {
     else if (v === "feito") concluidos.push(id);
     else refazer.push(id);
   });
-  if (concluidos.length && !o.isAdmin && !o.files.length) throw new Error("Anexe pelo menos um comprovante (foto, vídeo, PDF ou Excel).");
+  if (concluidos.length && !o.isAdmin && !o.files.length && !o.links?.length) throw new Error("Coloque pelo menos um comprovante (foto, vídeo, PDF, Excel ou link).");
 
   // primeiro os arquivos: se falhar, nada é registrado pela metade
-  const arquivos = o.files.length && concluidos.length ? await enviarArquivos(o.files, o.userId) : [];
+  const arquivos = concluidos.length ? await guardarComprovantes(o.files, o.links || [], o.userId) : [];
   const agora = new Date().toISOString();
 
   if (concluidos.length) {
@@ -54,7 +59,7 @@ export async function salvarEspecialidade(o: {
       ...(o.isAdmin ? { validacao: "aprovada", validado_por: o.userId, validado_em: agora } : {}),
     }));
     const { error } = await sb.from("desbravador_especialidades").upsert(rows);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(erroDoBanco(error.message));
     await vincularAnexos(arquivos, concluidos, o.codigo, o.userId);
   }
   if (refazer.length) {
@@ -68,7 +73,7 @@ export async function salvarEspecialidade(o: {
       validado_em: null,
     }));
     const { error } = await sb.from("desbravador_especialidades").upsert(rows);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(erroDoBanco(error.message));
   }
   if (dels.length) {
     const { error } = await sb.from("desbravador_especialidades").delete().eq("especialidade_codigo", o.codigo).in("desbravador_id", dels);

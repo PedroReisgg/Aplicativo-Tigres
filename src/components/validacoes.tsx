@@ -330,7 +330,7 @@ export function Validacoes({ membros, onChange }: { membros: Profile[]; onChange
               value={msg}
               onChange={(e) => setMsg(e.target.value)}
               placeholder="Ex.: Faltou a foto do trabalho pronto."
-              hint="Vai para quem lançou e para a equipe da classe."
+              hint="O desbravador e os pais leem na página de acompanhar. Quem lançou e a equipe da classe também recebem."
             />
           </div>
         )}

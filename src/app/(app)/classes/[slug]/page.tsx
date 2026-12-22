@@ -141,7 +141,7 @@ export default function ClassePage() {
           onChange={() => reload(true)}
         />
       ) : aba === "especialidades" ? (
-        <EspecialidadesTab classeId={classe.id} classEsp={data.classEsp} todas={data.todas} desb={data.desb} desbEsp={data.desbEsp} pode={pode} podeAtribuir={pode || auth.isCapelao} onChange={() => reload(true)} />
+        <EspecialidadesTab classeId={classe.id} classEsp={data.classEsp} todas={data.todas} desb={data.desb} desbEsp={data.desbEsp} pode={pode} podeAtribuir={pode || auth.registraClubeTodo} onChange={() => reload(true)} />
       ) : aba === "desbravadores" ? (
         <DesbravadoresTab
           pode={pode}
@@ -490,6 +490,7 @@ function CadernoTab({
         desbravadores={desb}
         initial={initial}
         isAdmin={isAdmin}
+        podeRefazer
         onSave={salvar}
         pendentes={pendentesItem}
       />
@@ -602,10 +603,10 @@ function EspecialidadesTab({
 
   const pendentesEsp = useMemo(() => new Set(esp ? desbEsp.filter((d) => d.especialidade_codigo === esp.codigo && d.validacao === "pendente").map((d) => d.desbravador_id) : []), [esp, desbEsp]);
 
-  async function salvar(estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }) {
+  async function salvar(estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }, links: string[]) {
     if (!esp) return;
     try {
-      const r = await salvarEspecialidade({ codigo: esp.codigo, nome: esp.nome, estado, initial, mensagem, files, userId: userId!, isAdmin, desbravadores: desb, quando });
+      const r = await salvarEspecialidade({ codigo: esp.codigo, nome: esp.nome, estado, initial, mensagem, files, links, userId: userId!, isAdmin, desbravadores: desb, quando });
       toast.success(r.pendentes ? "Enviado para a validação do diretor." : "Especialidade registrada.");
       onChange();
     } catch (e) {
@@ -685,6 +686,7 @@ function EspecialidadesTab({
         desbravadores={desb}
         initial={initial}
         isAdmin={isAdmin}
+        podeRefazer
         onSave={salvar}
         comAnexos
         pendentes={pendentesEsp}

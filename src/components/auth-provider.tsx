@@ -13,7 +13,7 @@ interface AuthCtx {
   /** Unidades que a pessoa coordena (conselheiro). */
   unidadeIds: string[];
   isAdmin: boolean;
-  /** Secretaria, tesouraria e capelania: veem tudo, sem alterar. */
+  /** Secretaria, tesouraria e capelania: veem o clube todo. */
   isLeitor: boolean;
   /** Vê o clube inteiro (admin ou leitor). */
   veTudo: boolean;
@@ -21,6 +21,8 @@ interface AuthCtx {
   isConselheiro: boolean;
   /** Capelão: entrega especialidades para qualquer desbravador. */
   isCapelao: boolean;
+  /** Diretor, secretaria e capelania: registram especialidades para qualquer desbravador do clube. */
+  registraClubeTodo: boolean;
   /** Diretor ou tesouraria: registra o que entrou nas vaquinhas. */
   podeFinanceiro: boolean;
   /** Todas as funções da pessoa. */
@@ -29,8 +31,10 @@ interface AuthCtx {
   isPending: boolean;
   loading: boolean;
   canManageClass: (classId: number | null | undefined) => boolean;
-  /** Pode lançar especialidades deste desbravador (instrutor da classe, conselheiro da unidade ou capelão). */
+  /** Pode lançar especialidades deste desbravador (instrutor da classe, conselheiro da unidade, secretaria ou capelão). */
   canRegistrarEsp: (d: Pick<Desbravador, "class_id" | "unidade_id"> | null | undefined) => boolean;
+  /** Pode mandar refazer um item do caderno (instrutor da classe, conselheiro da unidade, secretaria ou diretor). */
+  canPedirRefazer: (d: Pick<Desbravador, "class_id" | "unidade_id"> | null | undefined) => boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -94,6 +98,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isLeitor = isActive && !isAdmin && funcoes.some((f) => CARGOS_LEITURA.includes(f));
     const unidadeIds = (profile?.unidades || []).map((u) => u.unidade_id);
     const canManageClass = (cid: number | null | undefined) => !!cid && isActive && (isAdmin || staffClassIds.includes(cid));
+    const daUnidade = (d: Pick<Desbravador, "unidade_id">) => isActive && !!d.unidade_id && unidadeIds.includes(d.unidade_id);
+    const registraTodos = isActive && (funcoes.includes("Capelão") || funcoes.includes("Secretário(a)"));
     return {
       userId,
       profile,
@@ -106,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isInstrutor: isActive && funcoes.includes(CARGO_INSTRUTOR),
       isConselheiro: isActive && funcoes.includes(CARGO_CONSELHEIRO),
       isCapelao: isActive && funcoes.includes("Capelão"),
+      registraClubeTodo: isAdmin || registraTodos,
       podeFinanceiro: isAdmin || (isActive && funcoes.includes("Tesoureiro(a)")),
       funcoes,
       isActive,
@@ -113,7 +120,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       canManageClass,
       canRegistrarEsp: (d) =>
-        !!d && (canManageClass(d.class_id) || (isActive && !!d.unidade_id && unidadeIds.includes(d.unidade_id)) || (isActive && funcoes.includes("Capelão"))),
+        !!d && (canManageClass(d.class_id) || daUnidade(d) || registraTodos),
+      canPedirRefazer: (d) => !!d && (canManageClass(d.class_id) || daUnidade(d) || (isActive && funcoes.includes("Secretário(a)"))),
       refresh: load,
       signOut: async () => {
         await sb.auth.signOut();

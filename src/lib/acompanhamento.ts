@@ -1,6 +1,7 @@
 "use client";
 
 import { supabaseBrowser } from "./supabase/client";
+import type { Categoria, Especialidade } from "./types";
 
 /** Endereço da página que os responsáveis abrem (sem login). */
 export function urlAcompanhamento(token: string) {
@@ -30,7 +31,7 @@ export async function trocarLink(desbravadorId: string, userId: string | null): 
 export function mensagemWhatsApp(nomeDesbravador: string, nomeResponsavel: string | null, url: string) {
   const primeiro = nomeDesbravador.split(" ")[0];
   const ola = nomeResponsavel ? `Olá, ${nomeResponsavel.split(" ")[0]}!` : "Olá!";
-  return `${ola} Este é o link para acompanhar o progresso de ${primeiro} no Clube Tigres do Riacho (caderno e especialidades). Pelo mesmo link dá para baixar os livros da biblioteca do clube e ver as vaquinhas: ${url}`;
+  return `${ola} Este é o link para acompanhar o progresso de ${primeiro} no Clube Tigres do Riacho (caderno, especialidades e o que precisa refazer). Pelo mesmo link dá para ver os requisitos de todas as especialidades, baixar os livros da biblioteca do clube e ver as vaquinhas: ${url}`;
 }
 
 export interface AcompanhamentoDados {
@@ -58,4 +59,58 @@ export async function carregarAcompanhamento(token: string): Promise<Acompanhame
   const { data, error } = await supabaseBrowser().rpc("acompanhamento", { p_token: token });
   if (error) throw new Error(error.message);
   return (data as AcompanhamentoDados | null) || null;
+}
+
+export interface Recado {
+  /** o comentário de quem mandou refazer */
+  motivo: string | null;
+  por: string | null;
+  em: string | null;
+}
+export interface AcompanhamentoExtras {
+  especialidades: Record<string, Recado>;
+  itens: Record<string, Recado>;
+  comprovantes: Record<string, number>;
+}
+
+export interface EspecialidadePorDentro {
+  esp: { codigo: string; nome: string; categoria_slug: string; nivel: number | null; ano: number | null; origem: string | null; imagem: string | null; requisitos: string | null };
+  registro: {
+    status: "concluida" | "refazer";
+    validacao: "pendente" | "aprovada";
+    motivo: string | null;
+    concluida_em: string;
+    concluida_hora: string | null;
+    registrado_em: string | null;
+    registrado_por: string | null;
+    validado_em: string | null;
+    validado_por: string | null;
+  } | null;
+  anexos: { id: string; nome_arquivo: string; tipo: string | null; tamanho: number | null; created_at: string; ver: string | null; baixar: string | null }[];
+  historico: { id: number; acao: string; autor_nome: string | null; detalhe: string | null; created_at: string }[];
+}
+
+export interface Catalogo {
+  categorias: Categoria[];
+  especialidades: Pick<Especialidade, "codigo" | "nome" | "categoria_slug" | "tipo" | "nivel" | "imagem">[];
+}
+
+async function buscar<T>(caminho: string, cache: RequestCache = "no-store"): Promise<T> {
+  const r = await fetch(`/api/acompanhar/${caminho}`, { cache });
+  if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error || "Não foi possível carregar agora.");
+  return (await r.json()) as T;
+}
+
+export const carregarExtras = (token: string) => buscar<AcompanhamentoExtras>(encodeURIComponent(token));
+export const carregarEspecialidade = (token: string, codigo: string) => buscar<EspecialidadePorDentro>(`${encodeURIComponent(token)}/especialidade/${encodeURIComponent(codigo)}`);
+
+let catalogo: { token: string; dados: Promise<Catalogo> } | null = null;
+/** Todas as especialidades (guarda em memória enquanto a página está aberta). */
+export function carregarCatalogo(token: string): Promise<Catalogo> {
+  if (catalogo?.token !== token) {
+    const dados = buscar<Catalogo>(`${encodeURIComponent(token)}/catalogo`, "default");
+    catalogo = { token, dados };
+    dados.catch(() => (catalogo = null));
+  }
+  return catalogo!.dados;
 }

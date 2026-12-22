@@ -13,7 +13,7 @@ import type { Marca } from "@/lib/lancamentos";
 
 /**
  * Folha para marcar quais desbravadores concluíram algo (item do caderno ou especialidade).
- * Administradores também podem devolver para "refazer" com uma mensagem.
+ * Quem pode mandar refazer escreve o que precisa ser arrumado; o desbravador lê na página de acompanhar.
  */
 export function StatusSheet({
   open,
@@ -24,6 +24,7 @@ export function StatusSheet({
   desbravadores,
   initial,
   isAdmin,
+  podeRefazer = isAdmin,
   onSave,
   comAnexos,
   pendentes,
@@ -36,7 +37,9 @@ export function StatusSheet({
   desbravadores: Desbravador[];
   initial: Map<string, Marca>;
   isAdmin: boolean;
-  onSave: (estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }) => Promise<void>;
+  /** Mostra o botão "Refazer" com a mensagem (padrão: só o diretor). */
+  podeRefazer?: boolean;
+  onSave: (estado: Map<string, Marca | null>, mensagem: string, files: File[], quando: { dia: string; hora: string }, links: string[]) => Promise<void>;
   /** Pede comprovantes para quem foi marcado agora (especialidades). */
   comAnexos?: boolean;
   /** Desbravadores com lançamento aguardando a validação do diretor. */
@@ -47,6 +50,7 @@ export function StatusSheet({
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState<string[]>([]);
   const [dia, setDia] = useState(hojeLocal());
   const [hora, setHora] = useState("");
 
@@ -56,6 +60,7 @@ export function StatusSheet({
       setMsg("");
       setQ("");
       setFiles([]);
+      setLinks([]);
       setDia(hojeLocal());
       setHora("");
     }
@@ -69,12 +74,12 @@ export function StatusSheet({
   const all = list.length > 0 && list.every((d) => get(d.id) === "feito");
   const novosFeitos = [...estado.entries()].filter(([id, v]) => v === "feito" && initial.get(id) !== "feito").length;
   const pedeAnexo = !!comAnexos && novosFeitos > 0;
-  const faltaAnexo = pedeAnexo && !isAdmin && !files.length;
+  const faltaAnexo = pedeAnexo && !isAdmin && !files.length && !links.length;
 
   async function salvar() {
     setSaving(true);
     try {
-      await onSave(estado, msg.trim(), files, { dia, hora });
+      await onSave(estado, msg.trim(), files, { dia, hora }, links);
       onClose();
     } catch {
       /* a tela de origem já mostrou o erro; a folha fica aberta para tentar de novo */
@@ -134,7 +139,7 @@ export function StatusSheet({
                     )}
                   </div>
                 </button>
-                {isAdmin && (v === "feito" || v === "refazer" || initial.get(d.id)) && (
+                {podeRefazer && (v === "feito" || v === "refazer" || initial.get(d.id)) && (
                   <button
                     onClick={() => set(d.id, v === "refazer" ? "feito" : "refazer")}
                     className={cn(
@@ -158,7 +163,7 @@ export function StatusSheet({
         )}
         {pedeAnexo && (
           <div className="rounded-2xl border border-ink-200 bg-ink-50/60 p-3">
-            <AnexosPicker files={files} onChange={setFiles} obrigatorio={!isAdmin} />
+            <AnexosPicker files={files} onChange={setFiles} links={links} onLinks={setLinks} obrigatorio={!isAdmin} />
             {faltaAnexo && (
               <p className="mt-2 text-xs font-medium text-amber-800">
                 Anexe o comprovante para enviar {novosFeitos === 1 ? "o desbravador marcado" : `os ${novosFeitos} desbravadores marcados`} para a validação do diretor.
@@ -167,13 +172,13 @@ export function StatusSheet({
             {novosFeitos > 1 && <p className="mt-2 text-xs text-ink-500">O mesmo comprovante fica guardado para todos os marcados agora.</p>}
           </div>
         )}
-        {isAdmin && (
+        {podeRefazer && (isAdmin || [...estado.values()].includes("refazer")) && (
           <Textarea
-            label={novosRefazer ? "Mensagem para o instrutor (obrigatória)" : "Mensagem para o instrutor (opcional)"}
-            placeholder="Ex.: O desbravador não fez esta página. Por favor, refazer."
+            label={novosRefazer ? "O que precisa refazer? (obrigatório)" : "Mensagem (opcional)"}
+            placeholder="Ex.: Você escreveu 7 qualidades e o item pede 10. Faltam 3."
             value={msg}
             onChange={(e) => setMsg(e.target.value)}
-            hint="A mensagem aparece nas notificações da equipe da classe."
+            hint="O desbravador e os pais leem na página de acompanhar. A equipe da classe também recebe."
           />
         )}
       </div>
