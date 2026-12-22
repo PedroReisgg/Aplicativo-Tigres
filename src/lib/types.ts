@@ -230,6 +230,10 @@ export interface Livro {
   pdf_path: string | null;
   pdf_nome: string | null;
   pdf_tamanho: number | null;
+  /** Ano em que é o livro do ano (SQL 0010; antes dele o campo não existe). */
+  livro_do_ano?: number | null;
+  /** Classes que usam o livro (SQL 0010). */
+  classes?: number[];
   /** Quantos exemplares físicos o clube tem para emprestar. */
   exemplares: number;
   criado_por: string | null;

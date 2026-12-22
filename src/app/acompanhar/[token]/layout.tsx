@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-/** Moldura da página sem login: progresso do desbravador, catálogo de especialidades e calendário do clube. */
+/** Moldura da página sem login: progresso do desbravador, catálogo de especialidades, calendário e biblioteca do clube. */
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <main className="min-h-dvh bg-ink-50">
